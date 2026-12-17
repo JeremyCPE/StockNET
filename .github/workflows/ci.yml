@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  STOCKFISH_RELEASE: https://github.com/official-stockfish/Stockfish/releases/download/sf_19
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            archive: stockfish-linux-x86-64-universal.tar.gz
+            sha256: 9defc0d4e55d49c65a6d042f3e571a39fcea499ade6dbe741b53b8c65e03611f
+          - os: windows-latest
+            archive: stockfish-windows-x86-64-universal.zip
+            sha256: 3c8bf1f9ea66a09350a40df4f632288285ac206d99f33ab5842c408fc30b48a7
+          - os: macos-latest
+            archive: stockfish-macos-universal.tar.gz
+            sha256: a1f0e3bcc5a6927a11fe6fc8e54a779754645f3c2bae2cf13420fd1957adaa77
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Download Stockfish
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL --retry 3 -o "${{ matrix.archive }}" "$STOCKFISH_RELEASE/${{ matrix.archive }}"
+          echo "${{ matrix.sha256 }}  ${{ matrix.archive }}" | shasum -a 256 -c -
+          case "${{ matrix.archive }}" in
+            *.zip) unzip -q "${{ matrix.archive }}" ;;
+            *) tar xzf "${{ matrix.archive }}" ;;
+          esac
+
+      - name: Build
+        run: dotnet build --configuration Release
+
+      - name: Test
+        run: |
+          engine=$(find "$RUNNER_TEMP/stockfish" -maxdepth 1 -type f -name 'stockfish-*' | head -n 1)
+          test -n "$engine"
+          STOCKFISH_PATH="$engine" dotnet test --configuration Release --no-build --logger "console;verbosity=normal"
