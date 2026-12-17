@@ -43,11 +43,11 @@ jobs:
         working-directory: ${{ runner.temp }}
         run: |
           curl -fsSL --retry 3 -o "${{ matrix.archive }}" "$STOCKFISH_RELEASE/${{ matrix.archive }}"
-          # Windows runners have sha256sum, macOS runners have shasum.
+          # The Windows shell has neither shasum nor unzip.
           if command -v shasum > /dev/null; then check="shasum -a 256"; else check="sha256sum"; fi
           echo "${{ matrix.sha256 }}  ${{ matrix.archive }}" | $check -c -
           case "${{ matrix.archive }}" in
-            *.zip) unzip -q "${{ matrix.archive }}" ;;
+            *.zip) pwsh -NoProfile -Command 'Expand-Archive "${{ matrix.archive }}" .' ;;
             *) tar xzf "${{ matrix.archive }}" ;;
           esac
 
@@ -56,6 +56,6 @@ jobs:
 
       - name: Test
         run: |
-          engine=$(find "$RUNNER_TEMP/stockfish" -maxdepth 1 -type f -name 'stockfish-*' | head -n 1)
-          test -n "$engine"
-          STOCKFISH_PATH="$engine" dotnet test --configuration Release --no-build --logger "console;verbosity=normal"
+          engine=("$RUNNER_TEMP"/stockfish/stockfish-*)
+          test -f "${engine[0]}"
+          STOCKFISH_PATH="${engine[0]}" dotnet test --configuration Release --no-build --logger "console;verbosity=normal"
