@@ -13,6 +13,7 @@ env:
 
 jobs:
   test:
+    name: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
@@ -42,7 +43,9 @@ jobs:
         working-directory: ${{ runner.temp }}
         run: |
           curl -fsSL --retry 3 -o "${{ matrix.archive }}" "$STOCKFISH_RELEASE/${{ matrix.archive }}"
-          echo "${{ matrix.sha256 }}  ${{ matrix.archive }}" | shasum -a 256 -c -
+          # Windows runners have sha256sum, macOS runners have shasum.
+          if command -v shasum > /dev/null; then check="shasum -a 256"; else check="sha256sum"; fi
+          echo "${{ matrix.sha256 }}  ${{ matrix.archive }}" | $check -c -
           case "${{ matrix.archive }}" in
             *.zip) unzip -q "${{ matrix.archive }}" ;;
             *) tar xzf "${{ matrix.archive }}" ;;
