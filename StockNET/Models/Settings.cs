@@ -1,4 +1,4 @@
-﻿namespace StockNET.Models
+namespace StockNET.Models
 {
     public class Settings
     {
@@ -10,7 +10,7 @@
         public bool UCIChess960 { get; set; }
 
         public Settings(
-            int threads = 0,
+            int threads = 1,
             bool ponder = false,
             int multiPV = 3,
             int skillLevel = 20,
@@ -31,12 +31,15 @@
             return new Dictionary<string, string>
             {
                 ["Threads"] = Threads.ToString(),
-                ["Ponder"] = Ponder.ToString(),
+                ["Ponder"] = ToUci(Ponder),
                 ["MultiPV"] = MultiPV.ToString(),
                 ["Skill Level"] = SkillLevel.ToString(),
                 ["Move Overhead"] = MoveOverhead.ToString(),
-                ["UCI_Chess960"] = UCIChess960.ToString(),
+                ["UCI_Chess960"] = ToUci(UCIChess960),
             };
         }
+
+        // UCI only accepts lower case booleans; engines ignore "True" and "False".
+        private static string ToUci(bool value) => value ? "true" : "false";
     }
 }

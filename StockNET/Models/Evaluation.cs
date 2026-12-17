@@ -1,17 +1,23 @@
-﻿namespace StockNET.Models
+namespace StockNET.Models
 {
-
+    /// <summary>
+    /// Lines found by the engine, best first, from the side to move's point of view.
+    /// </summary>
     public class Evaluation
     {
-        public double Score { get; private set; }
-        public List<IMove> Moves { get; } = new List<IMove>();
-
-        public void AddMove(IMove move)
+        public Evaluation(IReadOnlyList<IMove> moves)
         {
-            Moves.Add(move);
-            Score = BestMove.Centipawn; // Get the highest centipawn value
+            if (moves.Count == 0)
+            {
+                throw new ArgumentException("An evaluation needs at least one move.", nameof(moves));
+            }
+            Moves = moves;
         }
 
-        public IMove BestMove => Moves.OrderByDescending(x => x.Centipawn).First();
+        public IReadOnlyList<IMove> Moves { get; }
+
+        public IMove BestMove => Moves[0];
+
+        public double Score => BestMove.Centipawn;
     }
 }
