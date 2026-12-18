@@ -1,114 +1,107 @@
 # StockNET
 
-[![NuGet version](https://badge.fury.io/nu/StockNET.svg)](https://badge.fury.io/nu/StockNET)
+[![CI](https://github.com/JeremyCPE/StockNET/actions/workflows/ci.yml/badge.svg)](https://github.com/JeremyCPE/StockNET/actions/workflows/ci.yml)
 
-StockNET is a .NET 9 library that leverages the power of Stockfish, the strongest open-source chess engine, to analyze chess positions and provide the best possible moves. This library simplifies the integration of Stockfish into your .NET applications.
+A small .NET 10 library that drives the [Stockfish](https://stockfishchess.org/) chess engine from C#: set a position, get the engine's move, evaluate several lines.
 
----
+Stockfish is a separate program that talks over standard input and output with the [UCI protocol](https://github.com/official-stockfish/Stockfish/wiki/UCI-&-Commands). StockNET starts the process, waits for its answers, turns them into C# objects and stops it.
 
 ## Features
 
-- **Easy Stockfish Integration:** Interact with the Stockfish engine through a simple API.
-- **Best Move Calculation:** Get the strongest move recommendation for any given position.
-- **Multi-Platform Support:** Works seamlessly on Windows, macOS, and Linux.
-- **.NET 9 Ready:** Leverages the latest features and performance improvements in .NET 9.
-- **Extensible:** Easily customize and expand to suit your chess-related projects.
-
----
+- Set a position from a list of moves or a FEN string; malformed input and illegal moves raise an `ArgumentException`.
+- Get the engine's move, or an evaluation with several lines, forced mates, checkmate and stalemate.
+- Every wait has a time limit. A search that takes too long is stopped and the engine stays usable.
+- A missing, stopped or silent engine raises an exception instead of blocking the caller.
+- `Dispose` ends the process, and kills it if it does not quit.
+- No dependency besides .NET.
 
 ## Installation
 
-Install the package via NuGet:
+StockNET is not published on NuGet. Clone it and reference the project:
 
 ```bash
-Install-Package StockNET
+git clone https://github.com/JeremyCPE/StockNET.git
+dotnet add YourApp.csproj reference StockNET/StockNET/StockNET.csproj
 ```
 
-Or using the .NET CLI:
+You need:
 
-```bash
-dotnet add package StockNET
-```
+- the [.NET 10 SDK](https://dotnet.microsoft.com/download);
+- a Stockfish executable from the [official download page](https://stockfishchess.org/download/). It is not included here.
 
----
-
-## Getting Started
-
-### Prerequisites
-
-- .NET 9 SDK
-- Stockfish executable (download it from [official Stockfish page](https://stockfishchess.org/download/))
-
-### Basic Usage
+## Example
 
 ```csharp
-using StockNET;
+using StockNET.Core;
+using StockNET.Models;
 
-class Program
+using Stockfish engine = new("/path/to/stockfish", depth: 12, new Settings(multiPV: 3));
+
+engine.SetPosition("e2e4", "e7e5");
+Console.WriteLine(engine.GetBoardVisual());
+Console.WriteLine($"Engine's move: {engine.GetNextBestMove() ?? "none, the game is over"}");
+
+engine.SetFenPosition("6k1/5ppp/8/8/8/8/8/K3R3 w - - 0 1");
+foreach (IMove move in engine.GetEvaluation(depth: 15).Moves)
 {
-    static async Task Main(string[] args)
-    {
-        // Initialize StockNET with the path to the Stockfish executable
-        var stockfishPath = "path/to/stockfish.exe";
-        using var stockNET = new StockNET(stockfishPath);
-
-        // Start the Stockfish engine
-        await stockNET.Start();
-
-        // Provide the FEN string for the current board position
-        string fen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
-
-        // Get the best move
-        var bestMove = await stockNET.GetBestMove(fen);
-
-        Console.WriteLine($"Best move: {bestMove}");
-
-        // Stop the engine
-        await stockNET.StopAsync();
-    }
+    Console.WriteLine(move is MateMove mate
+        ? $"mate in {mate.MateInMoves}: {move.TopNextMoves}"
+        : $"{move.Centipawn / 100:+0.00;-0.00}: {move.TopNextMoves}");
 }
 ```
 
----
+## API
 
-## API Reference
+| Member | Purpose |
+| --- | --- |
+| `SetPosition(moves)` | Play moves in UCI notation from the initial position |
+| `SetFenPosition(fen)` / `GetFenPosition()` | Write or read the position in FEN format |
+| `GetNextBestMove()` | Engine's move at `Depth`, `null` when the game is over |
+| `GetEvaluation(depth)` | Up to `Settings.MultiPV` lines, best first |
+| `GetBoardVisual()` | Text drawing of the board |
+| `SkillLevel` | Playing strength, 0 to 20 |
+| `SearchTimeout` | Time limit of a search, 1 minute by default |
 
-### Methods
+Scores are in centipawns from the point of view of the side to move. Calls are synchronous and an instance is not thread-safe: use one per thread.
 
-#### `Task StartAsync()`
-Starts the Stockfish engine.
+| Exception | Cause |
+| --- | --- |
+| `StockfishException` | The engine cannot start, stopped, or refused an option |
+| `TimeoutException` | The engine did not answer in time |
+| `ArgumentException` | Malformed FEN, malformed move or illegal move |
 
-#### `Task<string> GetBestMoveAsync(string fen)`
-Gets the best move for the given board position (in FEN format).
+## Architecture
 
-- **Parameters:**
-  - `fen`: The FEN string representing the board position.
-- **Returns:**
-  - `string`: The best move in UCI format.
+```mermaid
+flowchart LR
+    App[Your application] --> Stockfish
+    Stockfish["Stockfish<br/>UCI commands, parsing"] --> Process["StockfishProcess<br/>process, streams, time limits"]
+    Process <-->|stdin / stdout| Engine[(Stockfish executable)]
+    Stockfish --> Models["Evaluation, CentipawnMove,<br/>MateMove, DrawMove"]
+```
 
-#### `Task StopAsync()`
-Stops the Stockfish engine.
+| Folder | Content |
+| --- | --- |
+| `StockNET` | The library |
+| `StockNET.Tests` | Tests with a real engine and with the fake one |
+| `StockNET.FakeEngine` | Small program that reproduces engine failures: silence, crash, endless search |
 
----
+## Tests
 
-## Contributing
+```bash
+STOCKFISH_PATH=/path/to/stockfish dotnet test
+```
 
-Contributions are welcome! Feel free to submit issues or pull requests on the [GitHub repository](https://github.com/JeremyCPE/StockNET).
+Without `STOCKFISH_PATH`, the tests that need a real engine are reported as skipped; the others still run. CI runs them all on Linux, Windows and macOS with the official Stockfish 19.
 
----
+## Known limits
 
-## License
+- Recent Stockfish versions stop on an illegal move. `SetPosition` then raises an `ArgumentException` with the engine's reason, and you need a new `Stockfish` instance.
+- FEN checks cover the format and the number of kings, not whether the position can occur in a game.
+- `DrawMove` means that the side to move has no legal move. Draws by repetition, by the fifty-move rule or by insufficient material are not identified.
 
-StockNET is licensed under the [MIT License](LICENSE).
+## Credits and license
 
----
+StockNET started from [Stockfish.NET](https://github.com/Oremiro/Stockfish.NET) by Yaroslav Bondarev and is distributed under the same [MIT License](LICENSE).
 
-## Acknowledgements
-
-- [Stockfish](https://stockfishchess.org/) for the incredible open-source chess engine.
-
----
-
-## Contact
-
-For questions or support, please reach out to [JeremyCPE](https://github.com/JeremyCPE).
+Stockfish is a separate program under the [GPL v3](https://github.com/official-stockfish/Stockfish/blob/master/Copying.txt). If you ship it with your application, follow its license.

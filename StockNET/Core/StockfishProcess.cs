@@ -1,120 +1,154 @@
-﻿using System.Diagnostics;
+using StockNET.Exceptions;
+using System.Collections.Concurrent;
+using System.ComponentModel;
+using System.Diagnostics;
 
 namespace StockNET.Core
 {
     /// <summary>
-    /// https://github.com/official-stockfish/Stockfish/wiki/UCI-&-Commands
+    /// Owns the engine process and its standard streams.
+    /// https://github.com/official-stockfish/Stockfish/wiki/UCI-&amp;-Commands
     /// </summary>
-    internal class StockfishProcess
+    internal sealed class StockfishProcess : IDisposable
     {
-        /// <summary>
-        /// Default process info for Stockfish process
-        /// </summary>
-        private ProcessStartInfo _processStartInfo { get; set; }
+        private const int ExitGracePeriodMs = 2000;
 
-        /// <summary>
-        /// Stockfish process
-        /// </summary>
-        private Process _process { get; set; }
+        private readonly Process _process;
+        private readonly BlockingCollection<string> _output = new();
+        private bool _disposed;
 
-        /// <summary>
-        /// Stockfish process constructor
-        /// </summary>
-        /// <param name="path">Path to usable binary file from stockfish site</param>
-        public StockfishProcess(string path)
+        /// <param name="path">Path to the Stockfish executable</param>
+        /// <param name="arguments">Command line arguments, none for a real engine</param>
+        public StockfishProcess(string path, params string[] arguments)
         {
-            //TODO: need add method which should be depended on os version
-            _processStartInfo = new ProcessStartInfo
+            ArgumentException.ThrowIfNullOrWhiteSpace(path);
+
+            _process = new Process
             {
-                FileName = path,
-                UseShellExecute = false,
-                RedirectStandardError = true,
-                RedirectStandardInput = true,
-                RedirectStandardOutput = true
+                StartInfo = new ProcessStartInfo(path, arguments)
+                {
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    RedirectStandardError = true,
+                    RedirectStandardInput = true,
+                    RedirectStandardOutput = true
+                }
             };
-            _process = new Process { StartInfo = _processStartInfo };
-        }
-
-        /// <summary>
-        /// 
-        /// </summary>
-        /// <param name="millisecond"></param>
-        public void Wait(int millisecond)
-        {
-            this._process.WaitForExit(millisecond);
-        }
-
-        /// <summary>
-        /// This method is writing in stdin of Stockfish process
-        /// </summary>
-        /// <param name="command"></param>
-        public void WriteLine(string command)
-        {
-            if (_process.StandardInput == null)
+            _process.OutputDataReceived += (_, e) =>
             {
-                throw new NullReferenceException();
-            }
-            _process.StandardInput.WriteLine(command);
-            _process.StandardInput.Flush();
-        }
-
-        /// <summary>
-        /// This method is allowing to read stdout of Stockfish process
-        /// </summary>
-        /// <returns></returns>
-        public string? ReadLine()
-        {
-            if (_process.StandardOutput == null)
-            {
-                throw new NullReferenceException();
-            }
-            return _process.StandardOutput.ReadLine();
-        }
-
-        /// <summary>
-        /// Read all lines from Stockfish process until bestmove command
-        /// </summary>
-        /// <returns></returns>
-        /// <exception cref="NullReferenceException"></exception>
-        public IEnumerable<string> ReadAllLines()
-        {
-            if (_process.StandardInput == null)
-            {
-                throw new NullReferenceException();
-            }
-            while (true)
-            {
-                string? line = _process.StandardOutput.ReadLine();
-                if (line == null)
+                if (e.Data is null)
                 {
-                    yield break;
+                    _output.CompleteAdding();
                 }
-
-                yield return line;
-
-                if (line.Contains("bestmove", StringComparison.OrdinalIgnoreCase))
+                else
                 {
-                    yield return line;
-                    yield break;
+                    _output.Add(e.Data);
                 }
-            }
+            };
         }
 
-        /// <summary>
-        /// Start stock
-        /// fish process
-        /// </summary>
+        internal int Id { get; private set; }
+
         public void Start()
         {
-            _process.Start();
+            try
+            {
+                _process.Start();
+            }
+            catch (Win32Exception e)
+            {
+                throw new StockfishException($"Cannot start the engine '{_process.StartInfo.FileName}'.", e);
+            }
+
+            Id = _process.Id;
+            _process.BeginOutputReadLine();
+            // Drained and ignored: a full stderr pipe would block the engine.
+            _process.BeginErrorReadLine();
         }
-        /// <summary>
-        /// This method is allowing to close Stockfish process
-        /// </summary>
-        ~StockfishProcess()
+
+        public void WriteLine(string command)
         {
-            //When process is going to be destructed => we are going to close stockfish process
-            _process.Close();
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            try
+            {
+                _process.StandardInput.WriteLine(command);
+                _process.StandardInput.Flush();
+            }
+            catch (IOException e)
+            {
+                throw Stopped([], e);
+            }
+        }
+
+        /// <summary>
+        /// Reads engine output up to and including the first line that matches.
+        /// </summary>
+        /// <exception cref="TimeoutException">The line did not arrive in time</exception>
+        /// <exception cref="StockfishException">The engine stopped</exception>
+        public List<string> ReadUntil(Func<string, bool> isLast, TimeSpan timeout)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            List<string> lines = new();
+            Stopwatch elapsed = Stopwatch.StartNew();
+            while (true)
+            {
+                TimeSpan left = timeout - elapsed.Elapsed;
+                if (!_output.TryTake(out string? line, left > TimeSpan.Zero ? left : TimeSpan.Zero))
+                {
+                    throw _output.IsCompleted
+                        ? Stopped(lines)
+                        : new TimeoutException($"The engine did not answer within {timeout.TotalMilliseconds} ms.");
+                }
+
+                lines.Add(line);
+                if (isLast(line))
+                {
+                    return lines;
+                }
+            }
+        }
+
+        /// <summary>Builds the exception with the engine's last words, which often give the reason.</summary>
+        private StockfishException Stopped(List<string> lines, Exception? innerException = null)
+        {
+            while (_output.TryTake(out string? line, ExitGracePeriodMs))
+            {
+                lines.Add(line);
+            }
+            string lastLine = lines.FindLast(line => line.Length > 0) ?? "none";
+            return new StockfishException($"The engine stopped unexpectedly. Last output: {lastLine}", innerException);
+        }
+
+        /// <summary>
+        /// Asks the engine to quit and kills it if it does not.
+        /// </summary>
+        public void Dispose()
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            if (Id != 0)
+            {
+                try
+                {
+                    WriteLine("quit");
+                }
+                catch (StockfishException)
+                {
+                    // Already gone.
+                }
+
+                if (!_process.WaitForExit(ExitGracePeriodMs))
+                {
+                    _process.Kill(entireProcessTree: true);
+                    _process.WaitForExit(ExitGracePeriodMs);
+                }
+            }
+
+            _disposed = true;
+            _process.Dispose();
         }
     }
 }

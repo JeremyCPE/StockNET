@@ -7,6 +7,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "StockNET", "StockNET\StockN
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "StockNET.Tests", "StockNET.Tests\StockNET.Tests.csproj", "{FAA34E60-E362-4CFD-BCCF-D08D2DC2D67C}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "StockNET.FakeEngine", "StockNET.FakeEngine\StockNET.FakeEngine.csproj", "{D3645266-8BB7-441D-961E-86E2801B59E8}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -21,6 +23,10 @@ Global
 		{FAA34E60-E362-4CFD-BCCF-D08D2DC2D67C}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{FAA34E60-E362-4CFD-BCCF-D08D2DC2D67C}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{FAA34E60-E362-4CFD-BCCF-D08D2DC2D67C}.Release|Any CPU.Build.0 = Release|Any CPU
+		{D3645266-8BB7-441D-961E-86E2801B59E8}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{D3645266-8BB7-441D-961E-86E2801B59E8}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{D3645266-8BB7-441D-961E-86E2801B59E8}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{D3645266-8BB7-441D-961E-86E2801B59E8}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
